@@ -16,6 +16,7 @@ export const SPACES: Space[] = [
   { href: "/repas", label: "Repas", emoji: "🍝", soft: "#ffedd5", strong: "#c2410c", hint: "Planning et recettes" },
   { href: "/todo", label: "To-do", emoji: "✅", soft: "#f3e8ff", strong: "#7e22ce", hint: "Ce qu'il reste à faire" },
   { href: "/sorties", label: "Sorties", emoji: "🎈", soft: "#fce7f3", strong: "#be185d", hint: "Idées en famille ou à deux" },
+  { href: "/meteo", label: "Météo", emoji: "🌤️", soft: "#cffafe", strong: "#0e7490", hint: "MétéoSuisse, Rolle et favoris" },
   { href: "/voyages", label: "Voyages", emoji: "🧳", soft: "#e0f2fe", strong: "#0369a1", hint: "Billets et hébergement" },
   { href: "/enfants", label: "Enfants", emoji: "🧸", soft: "#fef3c7", strong: "#b45309", hint: "Santé, tailles, courbes" },
   { href: "/anniversaires", label: "Anniversaires", emoji: "🎂", soft: "#ffe4e6", strong: "#be123c", hint: "Les prochains à fêter" },

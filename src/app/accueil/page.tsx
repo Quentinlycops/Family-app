@@ -8,6 +8,7 @@ import { useEvents } from "@/lib/useEvents";
 import { fmtLong, fmtShort, relativeDay, today, upcoming } from "@/lib/dates";
 import type { Outing, ShoppingItem, Todo, Trip } from "@/lib/types";
 import { space } from "@/lib/spaces";
+import MeteoSummary from "@/components/MeteoSummary";
 
 function greeting() {
   const h = new Date().getHours();
@@ -87,6 +88,8 @@ export default function AccueilPage() {
         <p className="text-sm font-semibold capitalize text-stone-500">{fmtLong(now)}</p>
         <h1 className="text-3xl font-extrabold tracking-tight">{greeting()} {me?.name ?? ""} 👋</h1>
       </div>
+
+      <MeteoSummary />
 
       {/* Le jour en un coup d'œil. */}
       <Link href="/agenda" className="block overflow-hidden rounded-[2rem] bg-gradient-to-br from-teal-500 to-teal-800 p-5 text-white shadow-lg shadow-teal-600/20 transition active:scale-[0.98] dark:from-[#6a52e6] dark:to-[#3b2a99]">
