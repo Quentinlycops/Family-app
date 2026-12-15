@@ -1,3 +1,4 @@
+import type * as GeoJSON from "geojson";
 import { NextResponse, type NextRequest } from "next/server";
 import { bbox, stationById, type DomaineFeature } from "@/lib/ski";
 

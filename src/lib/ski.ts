@@ -1,3 +1,4 @@
+import type * as GeoJSON from "geojson";
 /**
  * Stations de ski vaudoises et valaisannes : liste, et petits calculs partagés par la carte 3D (/ski).
  *
