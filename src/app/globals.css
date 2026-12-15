@@ -105,22 +105,6 @@
 input[type="checkbox"] { accent-color: var(--color-teal-600); }
 button { cursor: pointer; }
 
-/* Carte 3D des stations de ski (/ski) */
-.ski-pin {
-  display: flex; align-items: center; gap: 4px; padding: 3px 9px 3px 5px; border-radius: 999px;
-  background: #fff; color: #1e293b; font: 700 12px/1.2 var(--font-sans); white-space: nowrap; cursor: pointer;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25); border: 2px solid #2563eb; transition: transform 0.15s;
-}
-.ski-pin[data-canton="VS"] { border-color: #dc2626; }
-.ski-pin:hover { transform: scale(1.08); }
-.ski-compact .ski-pin:not(.ski-pin--on) b { display: none; }
-.ski-compact .ski-pin:not(.ski-pin--on) { padding: 3px 5px; }
-.ski-compact .ski-sonde { font-size: 9px; padding: 0 4px; opacity: 0.85; }
-.ski-pin--on { background: #1e293b; color: #fff; transform: scale(1.12); z-index: 2; }
-.ski-sonde {
-  padding: 1px 6px; border-radius: 8px; background: rgba(255, 255, 255, 0.92); color: #b45309;
-  font: 800 11px/1.4 var(--font-sans); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25); cursor: pointer;
-}
-.ski-sonde[data-cold="1"] { color: #0369a1; }
-.maplibregl-popup-content { border-radius: 14px; font: 13px/1.45 var(--font-sans); color: #1e293b; padding: 10px 26px 10px 12px; }
-.maplibregl-popup-content a { color: #5a40d6; text-decoration: underline; }
+/* Globe 3D des stations de ski (/ski) : on garde les crédits (attribution obligatoire) mais discrets. */
+.ski-globe .cesium-widget-credits { font-size: 10px; opacity: 0.8; }
+.ski-globe .cesium-credit-logoContainer { display: none !important; }

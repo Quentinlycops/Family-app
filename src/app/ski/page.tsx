@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import PageHeader from "@/components/PageHeader";
 import SkiMap, { type Basemap, type DomaineStats } from "@/components/SkiMap";
 import {
-  AERIALWAY, DIFFICULTY, STATIONS, compass, distanceKm, estimateCrowd, sscUrl, stationById, sunPosition,
+  DIFFICULTY, STATIONS, compass, distanceKm, estimateCrowd, sscUrl, stationById, sunPosition,
   type Canton, type SkiStation, type Sonde,
 } from "@/lib/ski";
 
@@ -204,7 +204,7 @@ function StationPanel({ s, stats, sondes, when }: { s: SkiStation; stats: Domain
             {st?.sunny != null && <li>🌞 Environ <b>{Math.round(st.sunny * 100)} %</b> des pistes face au soleil à cette heure</li>}
           </ul>
         </div>
-        <p className="mt-2 text-xs text-stone-400">Les ombres du relief sur la carte suivent la position réelle du soleil (curseur de l&apos;heure).</p>
+        <p className="mt-2 text-xs text-stone-400">Sur le globe, la lumière et les ombres des montagnes suivent la position réelle du soleil (curseur de l&apos;heure).</p>
       </Section>
 
       <Section title="Sondes météo à proximité" right={<span className="text-xs text-stone-400">MétéoSuisse</span>}>
@@ -226,7 +226,7 @@ function StationPanel({ s, stats, sondes, when }: { s: SkiStation; stats: Domain
         {st?.error && <p className="text-sm text-red-600">{st.error.includes("OpenStreetMap") ? st.error : "Pistes indisponibles pour le moment."}</p>}
         {st && !st.error && (
           <>
-            <p className="text-sm">{st.pistes} pistes et {st.lifts} remontées dessinées sur la carte. Touchez-en une pour son nom et sa difficulté.</p>
+            <p className="text-sm">{st.pistes} pistes et {st.lifts} remontées dessinées sur le relief, avec leurs noms en se rapprochant. Touchez-en une pour le détail.</p>
             {st.restos.length > 0 && (
               <details className="mt-2">
                 <summary className="cursor-pointer text-sm font-bold">🍽️ {st.restos.length} restaurants, cafés et cabanes</summary>
@@ -267,15 +267,17 @@ const zurichHour = (d: Date) => {
 export default function SkiPage() {
   const [canton, setCanton] = useState<Canton | "all">("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [basemap, setBasemap] = useState<Basemap>("hiver");
+  const [basemap, setBasemap] = useState<Basemap>("photo");
   const [showSondes, setShowSondes] = useState(true);
   const [sondes, setSondes] = useState<Sonde[]>([]);
   const [stats, setStats] = useState<DomaineStats | null>(null);
   // Heure du soleil : décalage en heures depuis maintenant (curseur).
   const [now] = useState(() => new Date());
-  const [offset, setOffset] = useState(0);
-  const when = useMemo(() => new Date(now.getTime() + offset * 3600000), [now, offset]);
   const startHour = zurichHour(now);
+  // Avant 8h30 ou après le coucher du soleil, on montre la montagne à midi (on garde le curseur pour changer).
+  const daytime = startHour >= 8.5 && startHour <= 16;
+  const [offset, setOffset] = useState(daytime ? 0 : 12 - startHour);
+  const when = useMemo(() => new Date(now.getTime() + offset * 3600000), [now, offset]);
 
   useEffect(() => {
     fetch("/api/ski/sondes").then((r) => r.json()).then((j) => setSondes(j.sondes ?? [])).catch(() => {});
@@ -286,7 +288,7 @@ export default function SkiPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader subtitle="Stations vaudoises et valaisannes en 3D">
+      <PageHeader subtitle="Stations vaudoises et valaisannes en 3D réaliste">
         {selected && <button className="btn-ghost text-sm" onClick={() => setSelectedId(null)}>← Toutes les stations</button>}
       </PageHeader>
 
@@ -308,9 +310,9 @@ export default function SkiPage() {
           showSondes={showSondes} sondes={sondes} when={when} onStats={setStats} />
         <div className="absolute left-2 top-2 flex flex-col gap-1.5">
           <div className="flex overflow-hidden rounded-full bg-white/90 text-xs font-bold shadow">
-            {(["hiver", "photo"] as const).map((b) => (
+            {(["photo", "hiver"] as const).map((b) => (
               <button key={b} onClick={() => setBasemap(b)} className={`px-3 py-1.5 ${basemap === b ? "bg-teal-600 text-white" : "text-stone-700"}`}>
-                {b === "hiver" ? "Carte hiver" : "Photo"}
+                {b === "hiver" ? "Carte hiver" : "Vue réelle"}
               </button>
             ))}
           </div>
@@ -325,14 +327,14 @@ export default function SkiPage() {
         <span className="text-sm font-bold">☀️ Soleil à {when.toLocaleTimeString("fr-CH", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Zurich" })}</span>
         <input type="range" className="min-w-40 flex-1 accent-amber-500" min={7 - startHour} max={18 - startHour} step={0.25}
           value={offset} onChange={(e) => setOffset(Number(e.target.value))} aria-label="Heure du soleil" />
-        {offset !== 0 && <button className="btn-ghost text-xs" onClick={() => setOffset(0)}>Maintenant</button>}
+        {offset !== 0 && daytime && <button className="btn-ghost text-xs" onClick={() => setOffset(0)}>Maintenant</button>}
       </div>
 
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
         {["novice", "easy", "intermediate", "advanced", "freeride"].map((k) => (
           <span key={k} className="flex items-center gap-1"><span className="inline-block h-1.5 w-4 rounded" style={{ background: DIFFICULTY[k].color }} />{DIFFICULTY[k].label}</span>
         ))}
-        <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-4 border-t-2 border-dashed border-stone-800" />{AERIALWAY.chair_lift} / remontée</span>
+        <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-4 border-t-2 border-dashed border-stone-800" />Remontée (avec son nom)</span>
         <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-full bg-orange-500" />Restaurant</span>
         <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-full bg-violet-600" />Webcam</span>
       </div>
@@ -355,7 +357,7 @@ export default function SkiPage() {
       )}
 
       <p className="text-xs text-stone-400">
-        Sources : relief et cartes © swisstopo, relief 3D Terrain Tiles (AWS Open Data), pistes, remontées et restaurants © OpenStreetMap,
+        Sources : relief 3D swissALTI3D, images aériennes SWISSIMAGE, bâtiments 3D et cartes © swisstopo, pistes, remontées et restaurants © OpenStreetMap,
         mesures MétéoSuisse, prévisions Open-Meteo. Altitudes des domaines approximatives. L&apos;affluence est une estimation (jour,
         vacances, météo, neige fraîche) : aucune station ne la publie en données ouvertes.
       </p>

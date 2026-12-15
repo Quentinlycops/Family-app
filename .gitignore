@@ -45,4 +45,4 @@ next-env.d.ts
 # firebase
 *-debug.log
 .firebase/
-/public/maplibre/
+/public/cesium/
