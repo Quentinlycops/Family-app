@@ -55,6 +55,22 @@ function useAltitudeForecast(s: SkiStation | null) {
   return s && state.id === s.id ? state : { data: undefined, error: undefined };
 }
 
+type Activite = { id: string; kind: "attraction" | "tour"; name: string; abstract?: string; image?: string; url?: string; tags?: string[] };
+
+function useActivites(s: SkiStation | null) {
+  const [state, setState] = useState<{ id?: string; items?: Activite[]; error?: string }>({});
+  useEffect(() => {
+    if (!s) return;
+    const ctrl = new AbortController();
+    fetch(`/api/ski/activites?s=${s.id}`, { signal: ctrl.signal })
+      .then((r) => r.json())
+      .then((j) => setState({ id: s.id, items: j.items ?? [], error: j.items?.length ? undefined : j.error ?? (j.errors ? "indisponible" : undefined) }))
+      .catch((e) => !ctrl.signal.aborted && setState({ id: s.id, items: [], error: String(e.message ?? e) }));
+    return () => ctrl.abort();
+  }, [s]);
+  return s && state.id === s.id ? state : { items: undefined, error: undefined };
+}
+
 const hourIndex = (a?: Alt) => {
   if (!a?.hourly) return -1;
   const now = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" })
@@ -118,6 +134,7 @@ function StationPanel({ s, stats, sondes, when }: { s: SkiStation; stats: Domain
   const mainAspect = st && st.aspects.length ? st.aspects.indexOf(Math.max(...st.aspects)) : -1;
   const ssc = sscUrl(s);
   const cams = st?.webcams ?? [];
+  const acts = useActivites(s);
 
   return (
     <div className="grid gap-3 md:grid-cols-2">
@@ -252,6 +269,43 @@ function StationPanel({ s, stats, sondes, when }: { s: SkiStation; stats: Domain
           </>
         )}
       </Section>
+
+      <Section
+        title="Activités d’hiver autour"
+        right={<a className="text-xs text-stone-400 underline" href="https://www.myswitzerland.com/fr-ch/" target="_blank" rel="noopener">MySwitzerland</a>}
+      >
+        {!acts.items && <p className="text-sm text-stone-400">Chargement des activités…</p>}
+        {acts.items && acts.items.length === 0 && (
+          <p className="text-sm text-stone-400">{acts.error ? "Activités indisponibles pour le moment." : "Aucune activité référencée autour de la station."}</p>
+        )}
+        {acts.items && acts.items.length > 0 && (
+          <ul className="grid max-h-96 gap-2 overflow-y-auto sm:grid-cols-2">
+            {acts.items.map((a) => {
+              const body = (
+                <>
+                  {a.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={a.image} alt="" loading="lazy" className="h-24 w-full rounded-lg object-cover" />
+                  ) : (
+                    <div className="flex h-24 w-full items-center justify-center rounded-lg bg-sky-50 text-3xl">{a.kind === "tour" ? "🥾" : "❄️"}</div>
+                  )}
+                  <p className="mt-1 text-sm font-bold leading-tight">{a.kind === "tour" ? "🥾 " : ""}{a.name}</p>
+                  {a.tags && <p className="text-xs text-stone-400">{a.tags.join(" · ")}</p>}
+                  {a.abstract && <p className="mt-0.5 line-clamp-3 text-xs text-stone-600">{a.abstract}</p>}
+                </>
+              );
+              return (
+                <li key={a.id} className="rounded-xl border border-stone-200 p-2">
+                  {a.url ? <a href={a.url} target="_blank" rel="noopener" className="block">{body}</a> : body}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p className="mt-2 text-xs text-stone-400">
+          Source : <a className="underline" href="https://www.myswitzerland.com/fr-ch/" target="_blank" rel="noopener">MySwitzerland.com</a> (Suisse Tourisme), licence CC BY-SA 4.0.
+        </p>
+      </Section>
     </div>
   );
 }
@@ -358,7 +412,7 @@ export default function SkiPage() {
 
       <p className="text-xs text-stone-400">
         Sources : relief 3D swissALTI3D, images aériennes SWISSIMAGE, bâtiments 3D et cartes © swisstopo, pistes, remontées et restaurants © OpenStreetMap,
-        mesures MétéoSuisse, prévisions Open-Meteo. Altitudes des domaines approximatives. L&apos;affluence est une estimation (jour,
+        mesures MétéoSuisse, prévisions Open-Meteo, activités MySwitzerland (CC BY-SA). Altitudes des domaines approximatives. L&apos;affluence est une estimation (jour,
         vacances, météo, neige fraîche) : aucune station ne la publie en données ouvertes.
       </p>
     </div>
