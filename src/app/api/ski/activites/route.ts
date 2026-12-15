@@ -43,7 +43,7 @@ function clean(r: Raw, kind: Activite["kind"]): Activite | null {
   const tags = (r.classification ?? [])
     .filter((c) => !/season|saison|month|region|canton|place|duration/i.test(c.name))
     .flatMap((c) => (c.values ?? []).map((v) => v.title || v.name))
-    .filter(Boolean)
+    .filter((t): t is string => !!t && !/^(by-sa|by|local|national|regional|régional|le long du grand tour)$/i.test(t))
     .slice(0, 3);
   return {
     id: r.identifier,
@@ -100,7 +100,8 @@ export async function GET(req: NextRequest) {
     else errors.push(String(r.reason instanceof Error ? r.reason.message : r.reason));
   }
   const seen = new Set<string>();
-  const uniq = items.filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true)));
+  const summerOnly = (x: Activite) => /\/summer\//i.test(x.image ?? "") && !/hiver|neige|ski|luge|raquette|glace|patin/i.test(`${x.name} ${x.abstract} ${x.tags?.join(" ")}`);
+  const uniq = items.filter((x) => !summerOnly(x)).filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true)));
   return NextResponse.json(
     { items: uniq, errors: errors.length ? errors : undefined },
     { headers: { "Cache-Control": errors.length && !uniq.length ? "no-store" : "public, s-maxage=86400, stale-while-revalidate=86400" } },
