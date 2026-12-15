@@ -1,0 +1,98 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { bbox, stationById, type DomaineFeature } from "@/lib/ski";
+
+export const maxDuration = 60;
+
+/**
+ * GET /api/ski/domaine?s=leysin
+ * Pistes de ski alpin, remontées mécaniques, restaurants et webcams d'une station, depuis OpenStreetMap
+ * (API Overpass). Les données changent peu : on les garde un jour en cache.
+ */
+const ENDPOINTS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+];
+
+type El = {
+  type: "node" | "way" | "relation";
+  id: number;
+  lat?: number; lon?: number;
+  center?: { lat: number; lon: number };
+  geometry?: { lat: number; lon: number }[];
+  tags?: Record<string, string>;
+};
+
+const yes = (v?: string) => v === "yes" || v === "true";
+
+function toFeature(el: El): DomaineFeature | null {
+  const t = el.tags ?? {};
+  const name = t["piste:name"] || t.name || t.ref || undefined;
+  if (el.type === "way" && el.geometry?.length && (t["piste:type"] === "downhill" || t.aerialway)) {
+    const coords = el.geometry.map((p) => [+p.lon.toFixed(6), +p.lat.toFixed(6)]);
+    if (t.aerialway) {
+      const extra = [t["aerialway:occupancy"] && `${t["aerialway:occupancy"]} places`, t["aerialway:duration"] && `${t["aerialway:duration"]} min`, t["aerialway:heating"] === "yes" && "chauffé", t["aerialway:bubble"] === "yes" && "bulle"]
+        .filter(Boolean).join(" · ");
+      return { type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: { kind: "lift", name, type: t.aerialway, hours: t.opening_hours, extra: extra || undefined } };
+    }
+    const extra = [t["piste:grooming"] === "classic" || t["piste:grooming"] === "mogul" ? (t["piste:grooming"] === "mogul" ? "bosses" : "damée") : t["piste:grooming"] === "backcountry" ? "non damée" : null,
+      yes(t["piste:lit"]) && "éclairée", t["piste:ref"] && `n° ${t["piste:ref"]}`].filter(Boolean).join(" · ");
+    return { type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: { kind: "piste", name, type: t["piste:difficulty"] ?? "unknown", extra: extra || undefined } };
+  }
+  const lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon;
+  if (lat == null || lon == null) return null;
+  const point = { type: "Point" as const, coordinates: [+lon.toFixed(6), +lat.toFixed(6)] };
+  const cam = t["contact:webcam"] || t.webcam;
+  if (cam || t["surveillance:type"] === "webcam") {
+    return { type: "Feature", geometry: point, properties: { kind: "webcam", name: t.name || t.description, url: cam?.startsWith("http") ? cam : undefined } };
+  }
+  if (t.amenity || t.tourism) {
+    if (!t.name) return null;
+    return { type: "Feature", geometry: point, properties: {
+      kind: "resto", name: t.name, type: t.amenity ?? t.tourism, hours: t.opening_hours,
+      url: t.website || t["contact:website"], phone: t.phone || t["contact:phone"],
+    } };
+  }
+  return null;
+}
+
+export async function GET(req: NextRequest) {
+  const s = stationById(req.nextUrl.searchParams.get("s"));
+  if (!s) return NextResponse.json({ error: "Station inconnue." }, { status: 400 });
+  const [w, so, e, n] = bbox(s);
+  const b = `${so.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)}`;
+  const query = `[out:json][timeout:40];
+(
+  way["piste:type"="downhill"](${b});
+  way["aerialway"]["aerialway"!~"goods|pylon|station|zip_line"](${b});
+  nwr["amenity"~"^(restaurant|cafe|bar|fast_food)$"](${b});
+  nwr["tourism"~"^(alpine_hut|wilderness_hut)$"](${b});
+  node["contact:webcam"](${b});
+  node["webcam"](${b});
+  node["surveillance:type"="webcam"](${b});
+);
+out tags geom center qt;`;
+  let lastErr = "";
+  for (const url of ENDPOINTS) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        body: new URLSearchParams({ data: query }),
+        headers: { "User-Agent": "app-familiale-ski-map/1.0", Accept: "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(45000),
+      });
+      if (!res.ok) { lastErr = `Overpass ${res.status}`; continue; }
+      const j = (await res.json()) as { elements: El[] };
+      const features = j.elements.map(toFeature).filter((f): f is DomaineFeature => !!f);
+      return NextResponse.json({ features }, {
+        headers: { "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" },
+      });
+    } catch (err) {
+      lastErr = String(err);
+    }
+  }
+  console.error("ski domaine", lastErr);
+  return NextResponse.json({ features: [], error: "OpenStreetMap ne répond pas pour le moment." }, { status: 502 });
+}
