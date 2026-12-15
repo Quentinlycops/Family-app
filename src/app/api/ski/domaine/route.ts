@@ -40,7 +40,10 @@ function toFeature(el: El): DomaineFeature | null {
       yes(t["piste:lit"]) && "éclairée", t["piste:ref"] && `n° ${t["piste:ref"]}`].filter(Boolean).join(" · ");
     return { type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: { kind: "piste", name, type: t["piste:difficulty"] ?? "unknown", extra: extra || undefined } };
   }
-  const lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon;
+  // Restaurant dessiné comme bâtiment : on prend le milieu de son contour.
+  const g = el.geometry?.filter(Boolean);
+  const mid = g?.length ? { lat: g.reduce((a, p) => a + p.lat, 0) / g.length, lon: g.reduce((a, p) => a + p.lon, 0) / g.length } : undefined;
+  const lat = el.lat ?? el.center?.lat ?? mid?.lat, lon = el.lon ?? el.center?.lon ?? mid?.lon;
   if (lat == null || lon == null) return null;
   const point = { type: "Point" as const, coordinates: [+lon.toFixed(6), +lat.toFixed(6)] };
   const cam = t["contact:webcam"] || t.webcam;
@@ -72,7 +75,7 @@ export async function GET(req: NextRequest) {
   node["webcam"](${b});
   node["surveillance:type"="webcam"](${b});
 );
-out tags geom center qt;`;
+out body geom qt;`;
   let lastErr = "";
   for (const url of ENDPOINTS) {
     try {
@@ -85,7 +88,17 @@ out tags geom center qt;`;
       });
       if (!res.ok) { lastErr = `Overpass ${res.status}`; continue; }
       const j = (await res.json()) as { elements: El[] };
-      const features = j.elements.map(toFeature).filter((f): f is DomaineFeature => !!f);
+      const all = j.elements.map(toFeature).filter((f): f is DomaineFeature => !!f);
+      // Restaurants et webcams : seulement ceux du domaine skiable (autour des pistes et remontées),
+      // pas ceux de la ville en plaine qui tombe dans le même carré.
+      const lines = all.filter((f) => f.geometry.type === "LineString").flatMap((f) => (f.geometry as GeoJSON.LineString).coordinates);
+      const m = 0.006;
+      const area = lines.length ? lines.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [180, 90, -180, -90]) : null;
+      const features = area ? all.filter((f) => {
+        if (f.geometry.type !== "Point") return true;
+        const [x, y] = f.geometry.coordinates;
+        return x >= area[0] - m && x <= area[2] + m && y >= area[1] - m && y <= area[3] + m;
+      }) : all;
       return NextResponse.json({ features }, {
         headers: { "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" },
       });
