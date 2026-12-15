@@ -29,7 +29,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   if (!family) return <FamilySetup />;
 
   // L'agenda et les deux fiches enfants côte à côte profitent de toute la largeur de l'écran.
-  const width = path.startsWith("/agenda") ? "max-w-[1600px]" : path.startsWith("/enfants") ? "max-w-6xl" : "max-w-3xl";
+  const width = path.startsWith("/agenda") ? "max-w-[1600px]" : path.startsWith("/enfants") || path.startsWith("/ski") ? "max-w-6xl" : "max-w-3xl";
   const inMore = more.some((s) => path.startsWith(s.href));
 
   return (
