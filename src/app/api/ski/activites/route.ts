@@ -43,7 +43,7 @@ function clean(r: Raw, kind: Activite["kind"]): Activite | null {
   const tags = (r.classification ?? [])
     .filter((c) => !/season|saison|month|region|canton|place|duration/i.test(c.name))
     .flatMap((c) => (c.values ?? []).map((v) => v.title || v.name))
-    .filter((t): t is string => !!t && !/^(by-sa|by|local|national|regional|régional|le long du grand tour)$/i.test(t))
+    .filter((t): t is string => !!t && !/^(by-sa|by|local|national|regional|régional|le long du grand tour|mountain view)$/i.test(t) && !/^\*|signalisation/i.test(t))
     .slice(0, 3);
   return {
     id: r.identifier,
