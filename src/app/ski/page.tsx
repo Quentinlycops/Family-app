@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import PageHeader from "@/components/PageHeader";
 import SkiMap, { type Basemap, type DomaineStats, type Overlays, type SnowState } from "@/components/SkiMap";
 import {
-  DANGER, DIFFICULTY, SLF_REGION, STATIONS, compass, distanceKm, estimateCrowd, sscUrl, stationById, sunPosition,
+  DANGER, SLF_REGION, STATIONS, compass, distanceKm, estimateCrowd, sscUrl, stationById, sunPosition,
   type AvalancheInfo, type Canton, type SkiStation, type SnowPoint, type Sonde,
 } from "@/lib/ski";
 
@@ -284,7 +284,7 @@ function StationPanel({ s, stats, sondes, when, avalanche, snow, snowPoints }: {
         {st?.error && <p className="text-sm text-red-600">{st.error.includes("OpenStreetMap") ? st.error : "Pistes indisponibles pour le moment."}</p>}
         {st && !st.error && (
           <>
-            <p className="text-sm">{st.pistes} pistes et {st.lifts} remontées dessinées sur le relief, avec leurs noms en se rapprochant. Touchez-en une pour le détail.</p>
+            <p className="text-sm">{st.lifts} remontées dessinées sur le relief avec leur nom (touchez-en une pour le détail), {st.pistes} pistes au total.</p>
             {st.restos.length > 0 && (
               <details className="mt-2">
                 <summary className="cursor-pointer text-sm font-bold">🍽️ {st.restos.length} restaurants, cafés et cabanes</summary>
@@ -453,12 +453,7 @@ export default function SkiPage() {
       </div>
 
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
-        {["novice", "easy", "intermediate", "advanced", "freeride"].map((k) => (
-          <span key={k} className="flex items-center gap-1"><span className="inline-block h-1.5 w-4 rounded" style={{ background: DIFFICULTY[k].color }} />{DIFFICULTY[k].label}</span>
-        ))}
         <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-4 border-t-2 border-dashed border-stone-800" />Remontée (avec son nom)</span>
-        <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-full bg-orange-500" />Restaurant</span>
-        <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-full bg-violet-600" />Webcam</span>
       </div>
 
       {selected ? (

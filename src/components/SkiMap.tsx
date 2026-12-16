@@ -407,7 +407,9 @@ export default function SkiMap({ stations, selected, onSelect, basemap, showSond
       const j = (await res.json()) as DomaineResponse;
       if (j.error || !res.ok) throw new Error(j.error ?? `Erreur ${res.status}`);
       const feats = j.features ?? [];
-      const entities = await drawDomaine(Cs, v, ds, feats);
+      // Sur la carte, seules les remontées (avec leur nom) sont dessinées : pistes, restaurants et webcams
+      // restent dans la fiche de la station, pour garder une vue lisible.
+      const entities = await drawDomaine(Cs, v, ds, feats.filter((f) => f.properties.kind === "lift"));
       const l = { features: feats, entities };
       loaded.current.set(s.id, l);
       // On garde au plus 5 domaines en mémoire.
