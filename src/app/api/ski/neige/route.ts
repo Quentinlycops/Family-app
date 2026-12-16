@@ -33,7 +33,7 @@ function latest(ms: Meas[]) {
 async function network(kind: "imis" | "study-plot") {
   const [stations, meas] = await Promise.all([
     get<Station[]>(`${kind}/stations`),
-    get<Meas[]>(kind === "imis" ? "imis/daily/snow" : "study-plot/measurements"),
+    get<Meas[]>(kind === "imis" ? "imis/measurements" : "study-plot/measurements"),
   ]);
   const last = latest(meas);
   const pts: SnowPoint[] = [];
