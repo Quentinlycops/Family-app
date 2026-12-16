@@ -224,3 +224,100 @@ export type Sonde = {
   /** Heure de la mesure de température (ISO). */
   at?: string;
 };
+
+
+// ---------------------------------------------------------------------------
+// Avalanches : région d'alerte SLF de chaque station (polygones EAWS « micro-regions », point dans polygone).
+
+export const SLF_REGION: Record<string, string> = {
+  leysin: "CH-1113",
+  mosses: "CH-1113",
+  diablerets: "CH-1114",
+  glacier3000: "CH-1114",
+  villars: "CH-1114",
+  chateaudoex: "CH-1112",
+  rougemont: "CH-1112",
+  naye: "CH-1111",
+  pleiades: "CH-1111",
+  dole: "CH-8111",
+  joux: "CH-8112",
+  saintecroix: "CH-8113",
+  champery: "CH-1312",
+  torgon: "CH-1311",
+  marecottes: "CH-4111",
+  verbier: "CH-4115",
+  bruson: "CH-4115",
+  tzoumaz: "CH-4115",
+  nendaz: "CH-4115",
+  veysonnaz: "CH-4115",
+  thyon: "CH-4115",
+  champex: "CH-4113",
+  lafouly: "CH-4113",
+  ovronnaz: "CH-4114",
+  anzere: "CH-4121",
+  nax: "CH-4122",
+  crans: "CH-4121",
+  vercorin: "CH-4122",
+  evolene: "CH-4122",
+  arolla: "CH-4123",
+  grimentz: "CH-4124",
+  zinal: "CH-4124",
+  stluc: "CH-4124",
+  leukerbad: "CH-4211",
+  lauchernalp: "CH-4211",
+  belalp: "CH-4214",
+  aletsch: "CH-4214",
+  grachen: "CH-4221",
+  saasfee: "CH-4223",
+  zermatt: "CH-4222",
+};
+
+export type AvalancheInfo = {
+  /** Degré de danger 1 à 5 (le plus haut de la journée). */
+  level: number;
+  /** Degré sous / au-dessus de la limite d'altitude quand le bulletin les distingue. */
+  below?: number;
+  above?: number;
+  /** Limite d'altitude (m) ou "treeline". */
+  bound?: string;
+  aspects?: string[];
+  problems?: string[];
+  validUntil?: string;
+};
+
+export const DANGER: Record<number, { label: string; color: string }> = {
+  1: { label: "1 – faible", color: "#ccff66" },
+  2: { label: "2 – limité", color: "#ffff00" },
+  3: { label: "3 – marqué", color: "#ff9900" },
+  4: { label: "4 – fort", color: "#ff0000" },
+  5: { label: "5 – très fort", color: "#9a0000" },
+};
+
+// ---------------------------------------------------------------------------
+// Neige mesurée (SLF IMIS, placettes SLF, MétéoSuisse) et limite de la neige autour d'un point.
+
+export type SnowPoint = { name: string; lat: number; lon: number; elev: number; hs: number; hn?: number | null; src: "SLF" | "MétéoSuisse" };
+
+/**
+ * Limite inférieure de la neige (m) autour d'un point : l'altitude qui sépare le mieux les mesures
+ * sans neige (< 5 cm) de celles avec neige, pondérée par la distance. null s'il n'y a pas assez de mesures.
+ */
+export function snowline(points: SnowPoint[], at: { lat: number; lon: number }, radiusKm = 45) {
+  const near = points
+    .map((p) => ({ ...p, d: distanceKm(at, p) }))
+    .filter((p) => p.d <= radiusKm)
+    .map((p) => ({ ...p, w: 1 / (1 + p.d / 10) }));
+  if (near.length < 3) return null;
+  const withSnow = near.filter((p) => p.hs >= 5);
+  const elevs = [...new Set(near.map((p) => p.elev))].sort((a, b) => a - b);
+  let best = { e: elevs[0] - 150, err: Infinity };
+  const cands = [elevs[0] - 150, ...elevs.slice(1).map((e, i) => (e + elevs[i]) / 2), elevs[elevs.length - 1] + 150];
+  for (const e of cands) {
+    let err = 0;
+    for (const p of near) if ((p.elev >= e) !== (p.hs >= 5)) err += p.w;
+    if (err < best.err - 1e-9) best = { e, err };
+  }
+  const above = withSnow.filter((p) => p.elev >= best.e).map((p) => p.hs).sort((a, b) => a - b);
+  const depth = above.length ? above[Math.floor(above.length / 2)] : 0;
+  return { line: Math.round(best.e / 10) * 10, depth, count: near.length };
+}
