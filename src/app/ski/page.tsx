@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import PageHeader from "@/components/PageHeader";
-import SkiMap, { type Basemap, type DomaineStats } from "@/components/SkiMap";
+import SkiMap, { type Basemap, type DomaineStats, type Overlays, type SnowState } from "@/components/SkiMap";
 import {
-  DIFFICULTY, STATIONS, compass, distanceKm, estimateCrowd, sscUrl, stationById, sunPosition,
-  type Canton, type SkiStation, type Sonde,
+  DANGER, DIFFICULTY, SLF_REGION, STATIONS, compass, distanceKm, estimateCrowd, sscUrl, stationById, sunPosition,
+  type AvalancheInfo, type Canton, type SkiStation, type SnowPoint, type Sonde,
 } from "@/lib/ski";
 
 // ---------------------------------------------------------------------------
@@ -43,12 +43,20 @@ function useAltitudeForecast(s: SkiStation | null) {
       daily: "weather_code,temperature_2m_max,temperature_2m_min,snowfall_sum,sunshine_duration,sunrise,sunset",
       forecast_days: "3", timezone: "Europe/Zurich",
     });
-    fetch(`https://api.open-meteo.com/v1/forecast?${q}`, { signal: ctrl.signal })
-      .then((r) => r.json())
-      .then((j) => {
+    // Modèle officiel de MétéoSuisse (ICON-CH, maille 1 à 2 km), sinon le meilleur modèle choisi par Open-Meteo.
+    const get = (models?: string) => {
+      const qq = new URLSearchParams(q);
+      if (models) qq.set("models", models);
+      return fetch(`https://api.open-meteo.com/v1/forecast?${qq}`, { signal: ctrl.signal }).then((r) => r.json()).then((j) => {
         if (j?.error) throw new Error(j.reason ?? "Prévisions indisponibles.");
-        setState({ id: s.id, data: Array.isArray(j) ? j : [j] });
-      })
+        const arr: Alt[] = Array.isArray(j) ? j : [j];
+        if (models && !arr.every((a) => a.daily?.weather_code?.some((c) => c != null))) throw new Error("modèle incomplet");
+        return arr;
+      });
+    };
+    get("meteoswiss_icon_seamless")
+      .catch((e) => { if (ctrl.signal.aborted) throw e; return get(); })
+      .then((data) => setState({ id: s.id, data }))
       .catch((e) => !ctrl.signal.aborted && setState({ id: s.id, error: String(e.message ?? e) }));
     return () => ctrl.abort();
   }, [s]);
@@ -112,7 +120,13 @@ function Rose({ aspects }: { aspects: number[] }) {
   );
 }
 
-function StationPanel({ s, stats, sondes, when }: { s: SkiStation; stats: DomaineStats | null; sondes: Sonde[]; when: Date }) {
+function StationPanel({ s, stats, sondes, when, avalanche, snow, snowPoints }: {
+  s: SkiStation; stats: DomaineStats | null; sondes: Sonde[]; when: Date; avalanche?: AvalancheInfo; snow: SnowState; snowPoints: SnowPoint[];
+}) {
+  const slfNear = useMemo(
+    () => snowPoints.map((p) => ({ ...p, d: distanceKm(s, p) })).filter((p) => p.d < 15).sort((a, b) => a.d - b.d).slice(0, 3),
+    [snowPoints, s],
+  );
   const { data, error } = useAltitudeForecast(s);
   const [base, top] = data ?? [];
   const hi = hourIndex(top);
@@ -158,7 +172,7 @@ function StationPanel({ s, stats, sondes, when }: { s: SkiStation; stats: Domain
         </div>
       </Section>
 
-      <Section title="Météo en altitude" right={<span className="text-xs text-stone-400">Open-Meteo</span>}>
+      <Section title="Météo en altitude" right={<span className="text-xs text-stone-400">MétéoSuisse ICON-CH via Open-Meteo</span>}>
         {error && <p className="text-sm text-red-600">{error}</p>}
         {!data && !error && <p className="text-sm text-stone-400">Chargement…</p>}
         {data && (
@@ -199,6 +213,10 @@ function StationPanel({ s, stats, sondes, when }: { s: SkiStation; stats: Domain
             <li>📡 Mesuré à {measuredSnow.name} ({measuredSnow.alt} m) : <b>{Math.round((measuredSnow.snow ?? measuredSnow.snowManual)!)} cm</b>
               {measuredSnow.fresh ? ` (+${Math.round(measuredSnow.fresh)} cm frais)` : ""}</li>
           )}
+          {slfNear.map((p) => (
+            <li key={p.name}>📡 {p.name} ({p.elev} m, SLF) : <b>{p.hs} cm</b>{p.hn ? ` (+${Math.round(p.hn)} cm frais)` : ""}</li>
+          ))}
+          {snow && <li>❄️ Limite inférieure de la neige mesurée autour : <b>≈ {snow.line} m</b></li>}
           <li>🌡️ Limite du 0 °C : <b>{freezing != null ? `${Math.round(freezing / 50) * 50} m` : "—"}</b></li>
           {fresh != null && fresh > 0 && <li>🌨️ Neige fraîche prévue aujourd&apos;hui : <b>{Math.round(fresh)} cm</b></li>}
         </ul>
@@ -222,6 +240,29 @@ function StationPanel({ s, stats, sondes, when }: { s: SkiStation; stats: Domain
           </ul>
         </div>
         <p className="mt-2 text-xs text-stone-400">Sur le globe, la lumière et les ombres des montagnes suivent la position réelle du soleil (curseur de l&apos;heure).</p>
+      </Section>
+
+      <Section title="Avalanches" right={<a className="text-xs text-stone-400 underline" href="https://whiterisk.ch/fr/conditions/bulletin" target="_blank" rel="noopener">SLF</a>}>
+        {avalanche ? (
+          <>
+            <div className="flex items-center gap-3">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl text-xl font-black text-stone-900 ring-1 ring-stone-300" style={{ background: DANGER[avalanche.level]?.color }}>
+                {avalanche.level}
+              </span>
+              <div className="text-sm">
+                <p className="font-bold">Danger {DANGER[avalanche.level]?.label.split("– ")[1] ?? ""}</p>
+                {avalanche.bound && avalanche.below != null && avalanche.above != null && avalanche.below !== avalanche.above && (
+                  <p className="text-stone-600">{avalanche.below} sous {avalanche.bound === "treeline" ? "la limite des forêts" : `${avalanche.bound} m`}, {avalanche.above} au-dessus</p>
+                )}
+                {avalanche.problems && <p className="text-stone-600">{avalanche.problems.join(", ")}</p>}
+                {avalanche.aspects && <p className="text-xs text-stone-400">Pentes : {avalanche.aspects.join(" ")}</p>}
+              </div>
+            </div>
+            <p className="mt-2 text-xs text-stone-400">Bulletin officiel du SLF pour la région de la station, valable {avalanche.validUntil ? `jusqu'au ${new Date(avalanche.validUntil).toLocaleString("fr-CH", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Zurich" })}` : "aujourd'hui"}. Concerne le hors-piste : les pistes ouvertes sont sécurisées.</p>
+          </>
+        ) : (
+          <p className="text-sm text-stone-400">Pas de bulletin d&apos;avalanches disponible en ce moment (le SLF le publie en hiver).</p>
+        )}
       </Section>
 
       <Section title="Sondes météo à proximité" right={<span className="text-xs text-stone-400">MétéoSuisse</span>}>
@@ -325,6 +366,11 @@ export default function SkiPage() {
   const [showSondes, setShowSondes] = useState(true);
   const [sondes, setSondes] = useState<Sonde[]>([]);
   const [stats, setStats] = useState<DomaineStats | null>(null);
+  const [snowPoints, setSnowPoints] = useState<SnowPoint[]>([]);
+  const [showSnow, setShowSnow] = useState(true);
+  const [overlays, setOverlays] = useState<Overlays>({ itineraires: false, pentes: false });
+  const [snow, setSnow] = useState<SnowState>(null);
+  const [avalanches, setAvalanches] = useState<Record<string, AvalancheInfo>>({});
   // Heure du soleil : décalage en heures depuis maintenant (curseur).
   const [now] = useState(() => new Date());
   const startHour = zurichHour(now);
@@ -335,6 +381,8 @@ export default function SkiPage() {
 
   useEffect(() => {
     fetch("/api/ski/sondes").then((r) => r.json()).then((j) => setSondes(j.sondes ?? [])).catch(() => {});
+    fetch("/api/ski/neige").then((r) => r.json()).then((j) => setSnowPoints(j.points ?? [])).catch(() => {});
+    fetch("/api/ski/avalanches").then((r) => r.json()).then((j) => setAvalanches(j.regions ?? {})).catch(() => {});
   }, []);
 
   const stations = useMemo(() => STATIONS.filter((s) => canton === "all" || s.canton === canton), [canton]);
@@ -361,7 +409,8 @@ export default function SkiPage() {
 
       <div className="relative h-[62vh] min-h-[380px] overflow-hidden rounded-3xl ring-1 ring-stone-200">
         <SkiMap stations={stations} selected={selected} onSelect={setSelectedId} basemap={basemap}
-          showSondes={showSondes} sondes={sondes} when={when} onStats={setStats} />
+          showSondes={showSondes} sondes={sondes} when={when} onStats={setStats}
+          snowPoints={snowPoints} showSnow={showSnow} onSnow={setSnow} overlays={overlays} />
         <div className="absolute left-2 top-2 flex flex-col gap-1.5">
           <div className="flex overflow-hidden rounded-full bg-white/90 text-xs font-bold shadow">
             {(["photo", "hiver"] as const).map((b) => (
@@ -374,6 +423,25 @@ export default function SkiPage() {
             className={`self-start rounded-full px-3 py-1.5 text-xs font-bold shadow ${showSondes ? "bg-sky-600 text-white" : "bg-white/90 text-stone-700"}`}>
             📡 Sondes {showSondes ? "affichées" : "masquées"}
           </button>
+          <button onClick={() => setShowSnow((v) => !v)}
+            className={`self-start rounded-full px-3 py-1.5 text-xs font-bold shadow ${showSnow ? "bg-sky-600 text-white" : "bg-white/90 text-stone-700"}`}>
+            ❄️ Neige {showSnow ? "affichée" : "masquée"}
+          </button>
+          <button onClick={() => setOverlays((o) => ({ ...o, itineraires: !o.itineraires }))}
+            className={`self-start rounded-full px-3 py-1.5 text-xs font-bold shadow ${overlays.itineraires ? "bg-sky-600 text-white" : "bg-white/90 text-stone-700"}`}>
+            🥾 Randonnée & raquettes
+          </button>
+          <button onClick={() => setOverlays((o) => ({ ...o, pentes: !o.pentes }))}
+            className={`self-start rounded-full px-3 py-1.5 text-xs font-bold shadow ${overlays.pentes ? "bg-sky-600 text-white" : "bg-white/90 text-stone-700"}`}>
+            ⚠️ Pentes &gt; 30°
+          </button>
+        </div>
+        <div className="pointer-events-none absolute right-2 top-2 max-w-[55%] rounded-xl bg-white/90 px-2.5 py-1.5 text-right text-[11px] leading-tight text-stone-600 shadow">
+          {snow ? (
+            <>❄️ Neige dès <b>{snow.line} m</b>{snow.depth > 0 && <> · ~{snow.depth} cm plus haut</>}<br /><span className="text-stone-400">{snow.count} mesures SLF et MétéoSuisse proches</span></>
+          ) : (
+            <>❄️ Limite de la neige : mesures en cours de chargement…</>
+          )}
         </div>
       </div>
 
@@ -394,7 +462,7 @@ export default function SkiPage() {
       </div>
 
       {selected ? (
-        <StationPanel s={selected} stats={stats} sondes={sondes} when={when} />
+        <StationPanel s={selected} stats={stats} sondes={sondes} when={when} avalanche={avalanches[SLF_REGION[selected.id]]} snow={snow} snowPoints={snowPoints} />
       ) : (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
           {stations.map((s) => (
@@ -412,7 +480,7 @@ export default function SkiPage() {
 
       <p className="text-xs text-stone-400">
         Sources : relief 3D swissALTI3D, images aériennes SWISSIMAGE, bâtiments 3D et cartes © swisstopo, pistes, remontées et restaurants © OpenStreetMap,
-        mesures MétéoSuisse, prévisions Open-Meteo, activités MySwitzerland (CC BY-SA). Altitudes des domaines approximatives. L&apos;affluence est une estimation (jour,
+        mesures MétéoSuisse, neige et bulletin d&apos;avalanches © SLF (CC BY 4.0), prévisions Open-Meteo, activités MySwitzerland (CC BY-SA). Altitudes des domaines approximatives. L&apos;affluence est une estimation (jour,
         vacances, météo, neige fraîche) : aucune station ne la publie en données ouvertes.
       </p>
     </div>
