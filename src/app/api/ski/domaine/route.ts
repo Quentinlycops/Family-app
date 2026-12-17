@@ -16,6 +16,9 @@ const ENDPOINTS = [
   "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ];
 
+/** Dernier résultat réussi par station (mémoire de l'instance), servi si Overpass ne répond pas. */
+const lastGood = new Map<string, DomaineFeature[]>();
+
 type El = {
   type: "node" | "way" | "relation";
   id: number;
@@ -66,7 +69,7 @@ export async function GET(req: NextRequest) {
   if (!s) return NextResponse.json({ error: "Station inconnue." }, { status: 400 });
   const [w, so, e, n] = bbox(s);
   const b = `${so.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)}`;
-  const query = `[out:json][timeout:40];
+  const query = `[out:json][timeout:25];
 (
   way["piste:type"="downhill"](${b});
   way["aerialway"]["aerialway"!~"goods|pylon|station|zip_line"](${b});
@@ -77,36 +80,60 @@ export async function GET(req: NextRequest) {
   node["surveillance:type"="webcam"](${b});
 );
 out body geom qt;`;
-  let lastErr = "";
-  for (const url of ENDPOINTS) {
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        body: new URLSearchParams({ data: query }),
-        headers: { "User-Agent": "app-familiale-ski-map/1.0", Accept: "application/json" },
-        cache: "no-store",
-        signal: AbortSignal.timeout(45000),
-      });
-      if (!res.ok) { lastErr = `Overpass ${res.status}`; continue; }
-      const j = (await res.json()) as { elements: El[] };
-      const all = j.elements.map(toFeature).filter((f): f is DomaineFeature => !!f);
-      // Restaurants et webcams : seulement ceux du domaine skiable (autour des pistes et remontées),
-      // pas ceux de la ville en plaine qui tombe dans le même carré.
-      const lines = all.filter((f) => f.geometry.type === "LineString").flatMap((f) => (f.geometry as GeoJSON.LineString).coordinates);
-      const m = 0.006;
-      const area = lines.length ? lines.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [180, 90, -180, -90]) : null;
-      const features = area ? all.filter((f) => {
-        if (f.geometry.type !== "Point") return true;
-        const [x, y] = f.geometry.coordinates;
-        return x >= area[0] - m && x <= area[2] + m && y >= area[1] - m && y <= area[3] + m;
-      }) : all;
-      return NextResponse.json({ features }, {
-        headers: { "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" },
-      });
-    } catch (err) {
-      lastErr = String(err);
-    }
+  // Serveurs Overpass publics : on lance le premier, puis un autre toutes les 7 s s'il n'a pas répondu ;
+  // le premier qui répond gagne et les autres sont annulés. Tout tient dans 50 s (limite de la fonction : 60 s).
+  const started = Date.now();
+  const ctrls = ENDPOINTS.map(() => new AbortController());
+  const deadline = setTimeout(() => ctrls.forEach((c) => c.abort()), 50000);
+  const errors: string[] = [];
+  const ask = async (url: string, i: number): Promise<El[]> => {
+    await new Promise((r) => setTimeout(r, i * 7000));
+    if (ctrls[i].signal.aborted) throw new Error("annulé");
+    const res = await fetch(url, {
+      method: "POST",
+      body: new URLSearchParams({ data: query }),
+      headers: { "User-Agent": "app-familiale-ski-map/1.0", Accept: "application/json" },
+      cache: "no-store",
+      signal: ctrls[i].signal,
+    });
+    if (!res.ok) throw new Error(`Overpass ${res.status} (${new URL(url).hostname})`);
+    const j = (await res.json()) as { elements?: El[]; remark?: string };
+    if (!j.elements || (j.remark && /timed out|runtime error/i.test(j.remark))) throw new Error(`Overpass incomplet (${new URL(url).hostname})`);
+    return j.elements;
+  };
+  let elements: El[] | null = null;
+  try {
+    elements = await Promise.any(ENDPOINTS.map((u, i) => ask(u, i).catch((e) => { errors.push(String(e?.message ?? e)); throw e; })));
+  } catch {
+    elements = null;
+  } finally {
+    clearTimeout(deadline);
+    ctrls.forEach((c) => c.abort());
   }
+
+  if (elements) {
+    const all = elements.map(toFeature).filter((f): f is DomaineFeature => !!f);
+    // Restaurants et webcams : seulement ceux du domaine skiable (autour des pistes et remontées),
+    // pas ceux de la ville en plaine qui tombe dans le même carré.
+    const lines = all.filter((f) => f.geometry.type === "LineString").flatMap((f) => (f.geometry as GeoJSON.LineString).coordinates);
+    const m = 0.006;
+    const area = lines.length ? lines.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [180, 90, -180, -90]) : null;
+    const features = area ? all.filter((f) => {
+      if (f.geometry.type !== "Point") return true;
+      const [x, y] = f.geometry.coordinates;
+      return x >= area[0] - m && x <= area[2] + m && y >= area[1] - m && y <= area[3] + m;
+    }) : all;
+    lastGood.set(s.id, features);
+    return NextResponse.json({ features }, {
+      headers: { "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800" },
+    });
+  }
+
+  // Aucun serveur n'a répondu : dernier résultat connu de cette instance, s'il existe.
+  const stale = lastGood.get(s.id);
+  console.warn("ski domaine Overpass indisponible", { station: s.id, ms: Date.now() - started, errors });
+  if (stale) return NextResponse.json({ features: stale, stale: true }, { headers: { "Cache-Control": "public, max-age=300, s-maxage=600" } });
+  const lastErr = errors.join(" ; ");
   console.error("ski domaine", lastErr);
   return NextResponse.json({ features: [], error: "OpenStreetMap ne répond pas pour le moment." }, { status: 502 });
 }
